@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Base 44 Mobilidade - Eligo (Motorista até você)</title>
+    <!-- Leaflet + Routing Machine + Geocoder -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body { background: #f0f2f5; padding: 16px; }
+        .app-container { max-width: 1400px; margin: 0 auto; }
+        header { background: linear-gradient(135deg, #0b2b26, #16423f); color: white; padding: 16px 24px; border-radius: 28px; margin-bottom: 20px; }
+        header h1 { font-size: 1.7rem; display: flex; align-items: center; gap: 12px; }
+        .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 2px solid #ccc; padding-bottom: 6px; }
+        .tab-btn { background: #e9ecef; border: none; padding: 10px 22px; font-weight: 600; border-radius: 40px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: 0.2s; }
+        .tab-btn.active { background: #1f5e54; color: white; }
+        .tab-content { display: none; animation: fade 0.2s; }
+        .tab-content.active { display: block; }
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+        .card { background: white; border-radius: 28px; padding: 20px; margin-bottom: 24px; box-shadow: 0 6px 16px rgba(0,0,0,0.05); }
+        .card h2 { font-size: 1.4rem; margin-bottom: 16px; border-left: 6px solid #1f5e54; padding-left: 16px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+        .input-group { display: flex; flex-direction: column; gap: 6px; }
+        input, select, button { padding: 10px 14px; border-radius: 28px; border: 1px solid #ccc; font-size: 0.9rem; }
+        button { background: #1f5e54; color: white; font-weight: bold; cursor: pointer; border: none; }
+        button:hover { background: #0e3d36; }
+        .btn-outline { background: white; border: 1px solid #1f5e54; color: #1f5e54; }
+        .map-container { height: 420px; border-radius: 24px; overflow: hidden; margin-top: 12px; border: 2px solid #cbd5e1; }
+        .result-panel { background: #eef7f3; border-radius: 24px; padding: 16px; margin-top: 16px; }
+        .flex-row { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; }
+        .badge { background: #f5b04220; padding: 6px 12px; border-radius: 30px; font-size: 0.8rem; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid #ddd; vertical-align: middle; }
+        .motorista-card { background: #fef9e6; border-radius: 20px; padding: 12px; margin-top: 12px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+        .motorista-foto { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; border: 2px solid #1f5e54; background: #eee; }
+        .small-text { font-size: 0.8rem; color: #555; }
+        .dinamica-config { background: #f8f9fa; border-radius: 20px; padding: 16px; margin-top: 12px; }
+        .foto-preview { max-width: 100px; max-height: 100px; border-radius: 12px; margin-top: 8px; }
+        @media (max-width: 700px) { .tab-btn { padding: 6px 12px; font-size: 0.8rem; } }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <header>
+        <h1><i class="fas fa-car-side"></i> BASE 44 MOBILIDADE | ELIGO</h1>
+        <p>📍 Macapá/AP • Corrida: motorista até você + destino final (sem taxa base)</p>
+    </header>
+
+    <div class="tabs">
+        <button class="tab-btn active" data-tab="solicitar"><i class="fas fa-taxi"></i> Solicitar Corrida</button>
+        <button class="tab-btn" data-tab="cadastros"><i class="fas fa-id-card"></i> Cadastros</button>
+        <button class="tab-btn" data-tab="admin"><i class="fas fa-user-shield"></i> Administração</button>
+        <button class="tab-btn" data-tab="mapa"><i class="fas fa-map-marked-alt"></i> Mapa de Rotas</button>
+    </div>
+
+    <!-- ABA SOLICITAR CORRIDA (principal) -->
+    <div id="solicitar" class="tab-content active">
+        <div class="card">
+            <h2><i class="fas fa-map-pin"></i> 1. Dados da corrida</h2>
+            <div class="form-grid">
+                <div class="input-group">
+                    <label>👤 Passageiro</label>
+                    <select id="selectPassageiro"></select>
+                    <small><a href="#" id="novoPassageiroRapido" style="color:#1f5e54;">+ cadastrar novo passageiro</a></small>
+                </div>
+                <div class="input-group">
+                    <label>🏍️ Tipo de veículo</label>
+                    <select id="tipoVeiculoCorrida">
+                        <option value="moto">🏍️ Moto (Movy Moto)</option>
+                        <option value="carro">🚗 Carro (Eligo Pop)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2><i class="fas fa-location-dot"></i> 2. Seu endereço de partida (embarque)</h2>
+            <div class="form-grid">
+                <div class="input-group">
+                    <label>Endereço de partida (onde você está)</label>
+                    <input type="text" id="enderecoPartida" placeholder="Ex: Av. FAB, 100, Macapá" value="Av. FAB, Macapá">
+                    <button id="geocodePartidaBtn" class="btn-outline" style="margin-top: 5px;"><i class="fas fa-search"></i> Buscar no mapa</button>
+                </div>
+                <div class="input-group">
+                    <label>Destino final</label>
+                    <input type="text" id="enderecoDestino" placeholder="Ex: Universidade Federal do Amapá" value="UNIFAP, Macapá">
+                    <button id="geocodeDestinoBtn" class="btn-outline" style="margin-top: 5px;"><i class="fas fa-search"></i> Buscar no mapa</button>
+                </div>
+            </div>
+            <div class="map-container" id="routeMap"></div>
+            <div class="small-text" style="margin-top: 8px;">✅ Clique nos botões "Buscar" para geolocalizar ou arraste os marcadores para ajustar.</div>
+        </div>
+
+        <div class="card">
+            <h2><i class="fas fa-truck-fast"></i> 3. Motorista disponível (mais próximo por rota real)</h2>
+            <div id="infoMotoristaProximo" class="result-panel" style="background: #e9f0f5;">
+                <p>⏳ Defina o endereço de partida para localizar o motorista mais próximo.</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2><i class="fas fa-receipt"></i> 4. Valor da corrida (motorista → partida → destino)</h2>
+            <div id="detalhesPreco" class="result-panel">
+                <p>⚠️ Aguardando definição de rota completa.</p>
+            </div>
+            <button id="solicitarCorridaBtn" style="margin-top: 16px; width: 100%; padding: 14px;" disabled><i class="fas fa-check-circle"></i> Solicitar corrida</button>
+            <div id="statusCorrida"></div>
+        </div>
+    </div>
+
+    <!-- ABA CADASTROS (Passageiro + Motorista com endereço e foto) -->
+    <div id="cadastros" class="tab-content">
+        <div class="card"><h2><i class="fas fa-user-plus"></i> Cadastrar Passageiro</h2>
+            <div class="form-grid"><div class="input-group"><label>Nome Completo</label><input type="text" id="passNome"></div>
+            <div class="input-group"><label>CPF</label><input type="text" id="passCpf"></div>
+            <div class="input-group"><label>Telefone</label><input type="text" id="passTelefone"></div></div>
+            <button id="cadastrarPassageiroBtn"><i class="fas fa-save"></i> Salvar Passageiro</button>
+        </div>
+        <div class="card"><h2><i class="fas fa-motorcycle"></i> Cadastrar Motorista (com endereço base e foto do veículo)</h2>
+            <div class="form-grid">
+                <div class="input-group"><label>Nome Completo</label><input type="text" id="motNome"></div>
+                <div class="input-group"><label>CPF</label><input type="text" id="motCpf"></div>
+                <div class="input-group"><label>Modelo</label><input type="text" id="motModelo"></div>
+                <div class="input-group"><label>Placa</label><input type="text" id="motPlaca"></div>
+                <div class="input-group"><label>Ano</label><input type="number" id="motAno"></div>
+                <div class="input-group"><label>Endereço base (localização do motorista)</label><input type="text" id="motEndereco" placeholder="Ex: Centro, Macapá"></div>
+                <div class="input-group"><label>📸 Foto do transporte (URL ou upload)</label>
+                    <input type="file" id="motFotoUpload" accept="image/jpeg,image/png,image/jpg">
+                    <input type="text" id="motFotoUrl" placeholder="Ou cole URL da imagem" style="margin-top: 5px;">
+                    <img id="fotoPreview" class="foto-preview" style="display: none;">
+                </div>
+                <div class="input-group"><label><input type="checkbox" id="motHabilitacao"> Habilitação válida</label></div>
+            </div>
+            <button id="cadastrarMotoristaBtn"><i class="fas fa-id-card"></i> Salvar Motorista (geocodifica endereço)</button>
+        </div>
+    </div>
+
+    <!-- ABA ADMINISTRAÇÃO (inclui configuração de dinâmica global) -->
+    <div id="admin" class="tab-content">
+        <div class="card"><h2><i class="fas fa-chart-line"></i> Configuração de Dinâmica (global)</h2>
+            <p>Condições aplicadas automaticamente a todas as corridas. O administrador ativa cada condição e define o multiplicador.</p>
+            <div class="dinamica-config">
+                <div class="form-grid">
+                    <div class="input-group"><label>🔹 Fator normal (padrão)</label><input type="number" id="fatorNormal" value="1.0" step="0.1" readonly disabled style="background:#e9ecef;"></div>
+                    <div class="input-group"><label><input type="checkbox" id="adminPoucosMotoristas"> 🚦 Poucos motoristas</label><input type="number" id="fatorPoucosMotoristas" value="1.2" step="0.1"></div>
+                    <div class="input-group"><label><input type="checkbox" id="adminHorarioPico"> ⏰ Horário de pico</label><input type="number" id="fatorHorarioPico" value="1.3" step="0.1"></div>
+                    <div class="input-group"><label><input type="checkbox" id="adminChuva"> 🌧️ Chuva forte</label><input type="number" id="fatorChuva" value="1.5" step="0.1"></div>
+                </div>
+                <button id="salvarDinamicaBtn" class="btn-outline" style="margin-top: 12px;">Salvar configurações dinâmicas</button>
+            </div>
+        </div>
+        <div class="card"><h2>👥 Passageiros cadastrados</h2><div id="listaPassageiros"></div></div>
+        <div class="card"><h2>🚖 Motoristas cadastrados (com foto)</h2><div id="listaMotoristas"></div><button id="limparDadosAdmin" class="btn-outline">Limpar todos os dados</button></div>
+    </div>
+
+    <!-- ABA MAPA (visualização geral) -->
+    <div id="mapa" class="tab-content">
+        <div class="card"><h2><i class="fas fa-globe"></i> Mapa de Macapá</h2><div id="fullMap" class="map-container"></div></div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+<script>
+    // ======================= CONFIGURAÇÕES ELIGO (sem base) ===================
+    const CONFIG = {
+        moto: { valor_km: 1.10, valor_min: 0.25, minima: 6.00, maxima: 50.00 },
+        carro: { valor_km: 1.70, valor_min: 0.35, minima: 9.00, maxima: 80.00 }
+    };
+    const COMISSAO = 0.10;
+
+    // ======================= DADOS GLOBAIS ===================
+    let passageiros = [];
+    let motoristas = [];     // cada motorista: { id, nome, cpf, modelo, placa, ano, habilitacaoValida, endereco, lat, lng, fotoUrl }
+    let mapaRota = null;
+    let routingControl1 = null;
+    let routingControl2 = null;
+    let partidaCoords = null;
+    let destinoCoords = null;
+    let motoristaSelecionado = null;
+    let distanciaMotoristaAtePartidaKm = 0;
+    let distanciaPartidaAteDestinoKm = 0;
+    let tempoMotoristaAtePartidaMin = 0;
+    let tempoPartidaAteDestinoMin = 0;
+    let distanciaTotalKm = 0;
+    let tempoTotalMin = 0;
+
+    // Configurações dinâmicas
+    let dinamicaConfig = {
+        poucosMotoristas: { ativo: false, fator: 1.2 },
+        horarioPico: { ativo: false, fator: 1.3 },
+        chuva: { ativo: false, fator: 1.5 }
+    };
+
+    // Carregar dados do storage
+    function carregarStorage() {
+        const p = localStorage.getItem('base44_passageiros');
+        const m = localStorage.getItem('base44_motoristas');
+        const d = localStorage.getItem('base44_dinamica');
+        if(p) passageiros = JSON.parse(p);
+        if(m) {
+            motoristas = JSON.parse(m);
+            motoristas.forEach(mot => { if(!mot.lat || !mot.lng) mot.lat = null; });
+        }
+        if(d) dinamicaConfig = JSON.parse(d);
+        else salvarDinamicaConfig();
+        atualizarSelectPassageiro();
+        atualizarListasAdmin();
+        carregarDinamicaNaInterface();
+    }
+    function salvarPassageiros() { localStorage.setItem('base44_passageiros', JSON.stringify(passageiros)); atualizarSelectPassageiro(); atualizarListasAdmin(); }
+    function salvarMotoristas() { localStorage.setItem('base44_motoristas', JSON.stringify(motoristas)); atualizarListasAdmin(); selecionarMotoristaMaisProximo(); }
+    function salvarDinamicaConfig() { localStorage.setItem('base44_dinamica', JSON.stringify(dinamicaConfig)); }
+
+    function atualizarSelectPassageiro() {
+        const select = document.getElementById('selectPassageiro');
+        select.innerHTML = '<option value="">-- Selecione um passageiro --</option>';
+        passageiros.forEach(p => { select.innerHTML += `<option value="${p.id}">${p.nome} (${p.cpf})</option>`; });
+        if(passageiros.length === 0) select.innerHTML += '<option disabled>Nenhum passageiro cadastrado</option>';
+    }
+
+    function atualizarListasAdmin() {
+        const divPass = document.getElementById('listaPassageiros');
+        const divMot = document.getElementById('listaMotoristas');
+        if(passageiros.length) {
+            let html = '<table><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Ação</th></tr>';
+            passageiros.forEach(p => { html += `<tr><td>${p.nome}${p.telefone||'-'}${p.cpf} <button onclick="removerPassageiro(${p.id})">Remover</button>`; });
+            html += '</table>'; divPass.innerHTML = html;
+        } else divPass.innerHTML = '<p>Nenhum passageiro.</p>';
+        if(motoristas.length) {
+            let html = '能able class="motorista-table"> <thead><tr><th>Foto</th><th>Nome</th><th>Localização</th><th>Modelo/Placa</th><th>Habilitação</th><th>Ação</th></tr></thead><tbody>';
+            motoristas.forEach(m => {
+                const fotoHtml = m.fotoUrl ? `<img src="${m.fotoUrl}" style="width:50px;height:50px;object-fit:cover;border-radius:50%;">` : '<i class="fas fa-car" style="font-size:32px;"></i>';
+                html += `<tr>
+                            <td>${fotoHtml}</td>
+                            <td>${m.nome}</td>
+                            <td>${m.lat ? m.lat.toFixed(4)+','+m.lng.toFixed(4) : 'não definido'}</td>
+                            <td>${m.modelo} - ${m.placa}</td>
+                            <td>${m.habilitacaoValida ? '✅' : '❌'}</td>
+                            <td><button onclick="removerMotorista(${m.id})">Remover</button></td>
+                         </tr>`;
+            });
+            html += '</tbody></table>'; divMot.innerHTML = html;
+        } else divMot.innerHTML = '<p>Nenhum motorista cadastrado.</p>';
+    }
+
+    function carregarDinamicaNaInterface() {
+        document.getElementById('adminPoucosMotoristas').checked = dinamicaConfig.poucosMotoristas.ativo;
+        document.getElementById('fatorPoucosMotoristas').value = dinamicaConfig.poucosMotoristas.fator;
+        document.getElementById('adminHorarioPico').checked = dinamicaConfig.horarioPico.ativo;
+        document.getElementById('fatorHorarioPico').value = dinamicaConfig.horarioPico.fator;
+        document.getElementById('adminChuva').checked = dinamicaConfig.chuva.ativo;
+        document.getElementById('fatorChuva').value = dinamicaConfig.chuva.fator;
+    }
+
+    function salvarDinamicaDaInterface() {
+        dinamicaConfig.poucosMotoristas = { ativo: document.getElementById('adminPoucosMotoristas').checked, fator: parseFloat(document.getElementById('fatorPoucosMotoristas').value) };
+        dinamicaConfig.horarioPico = { ativo: document.getElementById('adminHorarioPico').checked, fator: parseFloat(document.getElementById('fatorHorarioPico').value) };
+        dinamicaConfig.chuva = { ativo: document.getElementById('adminChuva').checked, fator: parseFloat(document.getElementById('fatorChuva').value) };
+        salvarDinamicaConfig();
+        alert('Configurações de dinâmica salvas!');
+        if(partidaCoords && destinoCoords && motoristaSelecionado) recalcularRotasCompleto();
+    }
+
+    window.removerPassageiro = (id) => { passageiros = passageiros.filter(p => p.id !== id); salvarPassageiros(); };
+    window.removerMotorista = (id) => { motoristas = motoristas.filter(m => m.id !== id); salvarMotoristas(); };
+
+    // Geocodificação
+    async function geocode(endereco) {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(endereco + ', Macapá, AP')}&limit=1`;
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if(data && data.length) return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+        return null;
+    }
+
+    // Preview da foto
+    function setupFotoPreview() {
+        const fileInput = document.getElementById('motFotoUpload');
+        const urlInput = document.getElementById('motFotoUrl');
+        const preview = document.getElementById('fotoPreview');
+        function setPreview(src) {
+            if(src) { preview.src = src; preview.style.display = 'block'; }
+            else { preview.style.display = 'none'; }
+        }
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => { 
+                    const dataUrl = ev.target.result;
+                    setPreview(dataUrl);
+                    urlInput.value = dataUrl;
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+        urlInput.oninput = () => { setPreview(urlInput.value); };
+    }
+
+    // Cadastros
+    document.getElementById('cadastrarPassageiroBtn')?.addEventListener('click', () => {
+        const nome = document.getElementById('passNome').value.trim();
+        const cpf = document.getElementById('passCpf').value.trim();
+        const telefone = document.getElementById('passTelefone').value.trim();
+        if(!nome || !cpf) return alert('Nome e CPF obrigatórios');
+        passageiros.push({ id: Date.now(), nome, cpf, telefone });
+        salvarPassageiros();
+        document.getElementById('passNome').value = '';
+        document.getElementById('passCpf').value = '';
+        document.getElementById('passTelefone').value = '';
+        alert('Passageiro cadastrado!');
+    });
+    document.getElementById('cadastrarMotoristaBtn')?.addEventListener('click', async () => {
+        const nome = document.getElementById('motNome').value.trim();
+        const cpf = document.getElementById('motCpf').value.trim();
+        const modelo = document.getElementById('motModelo').value.trim();
+        const placa = document.getElementById('motPlaca').value.trim();
+        const ano = document.getElementById('motAno').value;
+        const hab = document.getElementById('motHabilitacao').checked;
+        const endereco = document.getElementById('motEndereco').value.trim();
+        let fotoUrl = document.getElementById('motFotoUrl').value.trim();
+        if(!nome || !cpf || !modelo || !placa || !ano || !endereco) return alert('Preencha todos os campos, incluindo endereço base');
+        const coords = await geocode(endereco);
+        if(!coords) return alert(`Endereço não encontrado: ${endereco}. Tente mais específico.`);
+        if(!fotoUrl) fotoUrl = ''; 
+        motoristas.push({ id: Date.now(), nome, cpf, modelo, placa, ano, habilitacaoValida: hab, endereco, lat: coords.lat, lng: coords.lng, fotoUrl });
+        salvarMotoristas();
+        document.getElementById('motNome').value = ''; document.getElementById('motCpf').value = ''; document.getElementById('motModelo').value = '';
+        document.getElementById('motPlaca').value = ''; document.getElementById('motAno').value = ''; document.getElementById('motEndereco').value = '';
+        document.getElementById('motFotoUpload').value = ''; document.getElementById('motFotoUrl').value = ''; document.getElementById('fotoPreview').style.display = 'none';
+        document.getElementById('motHabilitacao').checked = false;
+        alert('Motorista cadastrado com localização e foto!');
+    });
+    document.getElementById('limparDadosAdmin')?.addEventListener('click', () => {
+        if(confirm('Apagar todos os cadastros?')) { passageiros = []; motoristas = []; salvarPassageiros(); salvarMotoristas(); }
+    });
+    document.getElementById('salvarDinamicaBtn')?.addEventListener('click', salvarDinamicaDaInterface);
+    document.getElementById('novoPassageiroRapido')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        document.querySelector('.tab-btn[data-tab="cadastros"]').click();
+        setTimeout(() => document.getElementById('passNome').focus(), 100);
+    });
+    setupFotoPreview();
+
+    // Mapa principal e rotas
+    function initMapaRota() {
+        if(mapaRota) return;
+        const macapaCenter = [0.0349, -51.0664];
+        mapaRota = L.map('routeMap').setView(macapaCenter, 13);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>' }).addTo(mapaRota);
+        
+        let markerPartida = null, markerDestino = null;
+        async function atualizarRotas() {
+            if(!partidaCoords || !destinoCoords || !motoristaSelecionado || !motoristaSelecionado.lat) return;
+            if(routingControl1) mapaRota.removeControl(routingControl1);
+            if(routingControl2) mapaRota.removeControl(routingControl2);
+            
+            const startMotorista = L.latLng(motoristaSelecionado.lat, motoristaSelecionado.lng);
+            const viaPartida = L.latLng(partidaCoords.lat, partidaCoords.lng);
+            const endDestino = L.latLng(destinoCoords.lat, destinoCoords.lng);
+            
+            routingControl1 = L.Routing.control({
+                waypoints: [startMotorista, viaPartida],
+                routeWhileDragging: false,
+                show: false,
+                lineOptions: { styles: [{ color: 'blue', weight: 4, opacity: 0.7 }] },
+                router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' })
+            }).addTo(mapaRota);
+            routingControl2 = L.Routing.control({
+                waypoints: [viaPartida, endDestino],
+                routeWhileDragging: false,
+                show: false,
+                lineOptions: { styles: [{ color: '#1f5e54', weight: 5 }] },
+                router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1' })
+            }).addTo(mapaRota);
+            
+            let rota1Ok = false, rota2Ok = false;
+            routingControl1.on('routesfound', (e) => {
+                const r = e.routes[0];
+                distanciaMotoristaAtePartidaKm = r.summary.totalDistance / 1000;
+                tempoMotoristaAtePartidaMin = r.summary.totalTime / 60;
+                rota1Ok = true;
+                if(rota2Ok) finalizarSoma();
+            });
+            routingControl2.on('routesfound', (e) => {
+                const r = e.routes[0];
+                distanciaPartidaAteDestinoKm = r.summary.totalDistance / 1000;
+                tempoPartidaAteDestinoMin = r.summary.totalTime / 60;
+                rota2Ok = true;
+                if(rota1Ok) finalizarSoma();
+            });
+            function finalizarSoma() {
+                distanciaTotalKm = distanciaMotoristaAtePartidaKm + distanciaPartidaAteDestinoKm;
+                tempoTotalMin = tempoMotoristaAtePartidaMin + tempoPartidaAteDestinoMin;
+                atualizarPrecoNaTela();
+                const fotoHtml = motoristaSelecionado.fotoUrl ? `<img src="${motoristaSelecionado.fotoUrl}" style="width:48px;height:48px;border-radius:50%;margin-right:10px;">` : '';
+                document.getElementById('infoMotoristaProximo').innerHTML = `<div style="display:flex;align-items:center;">${fotoHtml}<div><i class="fas fa-motorcycle"></i> Motorista: ${motoristaSelecionado.nome} (${motoristaSelecionado.modelo})<br>📏 Distância até você: <strong>${distanciaMotoristaAtePartidaKm.toFixed(1)} km</strong> (tempo aprox. ${Math.round(tempoMotoristaAtePartidaMin)} min)</div></div>`;
+            }
+        }
+        
+        document.getElementById('geocodePartidaBtn').onclick = async () => {
+            const end = document.getElementById('enderecoPartida').value;
+            const coords = await geocode(end);
+            if(coords) {
+                partidaCoords = coords;
+                if(markerPartida) mapaRota.removeLayer(markerPartida);
+                markerPartida = L.marker([partidaCoords.lat, partidaCoords.lng], { draggable: true }).addTo(mapaRota).bindPopup('Partida (você)').openPopup();
+                markerPartida.on('dragend', (e) => { partidaCoords = e.target.getLatLng(); selecionarMotoristaMaisProximo(); atualizarRotas(); });
+                mapaRota.setView([partidaCoords.lat, partidaCoords.lng], 14);
+                await selecionarMotoristaMaisProximo();
+                if(destinoCoords) atualizarRotas();
+            } else alert('Endereço de partida não encontrado');
+        };
+        document.getElementById('geocodeDestinoBtn').onclick = async () => {
+            const end = document.getElementById('enderecoDestino').value;
+            const coords = await geocode(end);
+            if(coords) {
+                destinoCoords = coords;
+                if(markerDestino) mapaRota.removeLayer(markerDestino);
+                markerDestino = L.marker([destinoCoords.lat, destinoCoords.lng], { draggable: true }).addTo(mapaRota).bindPopup('Destino');
+                markerDestino.on('dragend', (e) => { destinoCoords = e.target.getLatLng(); if(partidaCoords && motoristaSelecionado) atualizarRotas(); });
+                if(partidaCoords && motoristaSelecionado) atualizarRotas();
+            } else alert('Destino não encontrado');
+        };
+    }
+    
+    async function selecionarMotoristaMaisProximo() {
+        if(!partidaCoords || motoristas.length === 0) {
+            document.getElementById('infoMotoristaProximo').innerHTML = '<p>⚠️ Defina o endereço de partida e tenha motoristas cadastrados.</p>';
+            motoristaSelecionado = null;
+            return;
+        }
+        let maisProximo = null;
+        let menorDist = Infinity;
+        motoristas.forEach(mot => {
+            if(mot.lat && mot.lng) {
+                const R = 6371;
+                const dLat = (mot.lat - partidaCoords.lat) * Math.PI/180;
+                const dLon = (mot.lng - partidaCoords.lng) * Math.PI/180;
+                const a = Math.sin(dLat/2)**2 + Math.cos(partidaCoords.lat * Math.PI/180) * Math.cos(mot.lat * Math.PI/180) * Math.sin(dLon/2)**2;
+                const dist = 2 * R * Math.asin(Math.sqrt(a));
+                if(dist < menorDist) { menorDist = dist; maisProximo = mot; }
+            }
+        });
+        if(maisProximo) {
+            motoristaSelecionado = maisProximo;
+            document.getElementById('infoMotoristaProximo').innerHTML = `<i class="fas fa-spinner fa-pulse"></i> Motorista encontrado: ${maisProximo.nome}. Calculando rota real...`;
+            if(mapaRota && partidaCoords && destinoCoords) {
+                if(routingControl1) mapaRota.removeControl(routingControl1);
+                if(routingControl2) mapaRota.removeControl(routingControl2);
+                const startMotorista = L.latLng(motoristaSelecionado.lat, motoristaSelecionado.lng);
+                const viaPartida = L.latLng(partidaCoords.lat, partidaCoords.lng);
+                const endDestino = L.latLng(destinoCoords.lat, destinoCoords.lng);
+                routingControl1 = L.Routing.control({ waypoints: [startMotorista, viaPartida], show: false, router: L.Routing.osrmv1() }).addTo(mapaRota);
+                routingControl2 = L.Routing.control({ waypoints: [viaPartida, endDestino], show: false, router: L.Routing.osrmv1() }).addTo(mapaRota);
+                let c1=false, c2=false;
+                routingControl1.on('routesfound', (e) => { distanciaMotoristaAtePartidaKm = e.routes[0].summary.totalDistance/1000; tempoMotoristaAtePartidaMin = e.routes[0].summary.totalTime/60; c1=true; if(c2) final(); });
+                routingControl2.on('routesfound', (e) => { distanciaPartidaAteDestinoKm = e.routes[0].summary.totalDistance/1000; tempoPartidaAteDestinoMin = e.routes[0].summary.totalTime/60; c2=true; if(c1) final(); });
+                function final() {
+                    distanciaTotalKm = distanciaMotoristaAtePartidaKm + distanciaPartidaAteDestinoKm;
+                    tempoTotalMin = tempoMotoristaAtePartidaMin + tempoPartidaAteDestinoMin;
+                    atualizarPrecoNaTela();
+                    const fotoHtml = motoristaSelecionado.fotoUrl ? `<img src="${motoristaSelecionado.fotoUrl}" style="width:48px;height:48px;border-radius:50%;margin-right:10px;">` : '';
+                    document.getElementById('infoMotoristaProximo').innerHTML = `<div style="display:flex;align-items:center;">${fotoHtml}<div><i class="fas fa-motorcycle"></i> Motorista: ${motoristaSelecionado.nome} (${motoristaSelecionado.modelo})<br>📏 Distância até você: <strong>${distanciaMotoristaAtePartidaKm.toFixed(1)} km</strong> (tempo aprox. ${Math.round(tempoMotoristaAtePartidaMin)} min)</div></div>`;
+                }
+            }
+        } else {
+            motoristaSelecionado = null;
+            document.getElementById('infoMotoristaProximo').innerHTML = '<p>❌ Nenhum motorista com coordenadas válidas.</p>';
+        }
+    }
+
+    function calcularPrecoCompleto(tipo, km, minutos) {
+        const cfg = CONFIG[tipo];
+        let bruto = (km * cfg.valor_km) + (minutos * cfg.valor_min);
+        let aposMinima = bruto < cfg.minima ? cfg.minima : bruto;
+        let fator = 1.0;
+        if(dinamicaConfig.poucosMotoristas.ativo) fator *= dinamicaConfig.poucosMotoristas.fator;
+        if(dinamicaConfig.horarioPico.ativo) fator *= dinamicaConfig.horarioPico.fator;
+        if(dinamicaConfig.chuva.ativo) fator *= dinamicaConfig.chuva.fator;
+        let final = aposMinima * fator;
+        if(final > cfg.maxima) final = cfg.maxima;
+        let comissao = final * COMISSAO;
+        let motoristaRecebe = final - comissao;
+        return { bruto, aposMinima, fator, precoFinal: final, comissao, motoristaRecebe };
+    }
+    
+    function atualizarPrecoNaTela() {
+        if(!partidaCoords || !destinoCoords || !motoristaSelecionado || distanciaTotalKm === 0) {
+            document.getElementById('detalhesPreco').innerHTML = '<p>⚠️ Aguardando definição completa: partida, destino e motorista.</p>';
+            document.getElementById('solicitarCorridaBtn').disabled = true;
+            return;
+        }
+        const tipo = document.getElementById('tipoVeiculoCorrida').value;
+        const preco = calcularPrecoCompleto(tipo, distanciaTotalKm, tempoTotalMin);
+        document.getElementById('detalhesPreco').innerHTML = `
+            <div class="flex-row"><span>📏 Distância total: <strong>${distanciaTotalKm.toFixed(1)} km</strong></span><span>⏱️ Tempo total: <strong>${Math.round(tempoTotalMin)} min</strong></span></div>
+            <div class="flex-row"><span>💰 Valor bruto (sem base): R$ ${preco.bruto.toFixed(2)}</span><span>⚡ Dinâmica aplicada: ${preco.fator.toFixed(2)}x</span></div>
+            <div><strong>💵 Passageiro paga: R$ ${preco.precoFinal.toFixed(2)}</strong> (inclui 10% comissão)</div>
+            <div>🧠 ELIGO: R$ ${preco.comissao.toFixed(2)} | 🧑‍✈️ Motorista recebe: R$ ${preco.motoristaRecebe.toFixed(2)}</div>
+        `;
+        document.getElementById('solicitarCorridaBtn').disabled = false;
+        window.ultimoPreco = preco;
+    }
+    
+    function recalcularRotasCompleto() {
+        if(mapaRota && partidaCoords && destinoCoords && motoristaSelecionado) {
+            if(routingControl1) mapaRota.removeControl(routingControl1);
+            if(routingControl2) mapaRota.removeControl(routingControl2);
+            const start = L.latLng(motoristaSelecionado.lat, motoristaSelecionado.lng);
+            const via = L.latLng(partidaCoords.lat, partidaCoords.lng);
+            const dest = L.latLng(destinoCoords.lat, destinoCoords.lng);
+            routingControl1 = L.Routing.control({ waypoints: [start, via], show: false, router: L.Routing.osrmv1() }).addTo(mapaRota);
+            routingControl2 = L.Routing.control({ waypoints: [via, dest], show: false, router: L.Routing.osrmv1() }).addTo(mapaRota);
+            let c1=false, c2=false;
+            routingControl1.on('routesfound', (e) => { distanciaMotoristaAtePartidaKm = e.routes[0].summary.totalDistance/1000; tempoMotoristaAtePartidaMin = e.routes[0].summary.totalTime/60; c1=true; if(c2) final(); });
+            routingControl2.on('routesfound', (e) => { distanciaPartidaAteDestinoKm = e.routes[0].summary.totalDistance/1000; tempoPartidaAteDestinoMin = e.routes[0].summary.totalTime/60; c2=true; if(c1) final(); });
+            function final() { distanciaTotalKm = distanciaMotoristaAtePartidaKm + distanciaPartidaAteDestinoKm; tempoTotalMin = tempoMotoristaAtePartidaMin + tempoPartidaAteDestinoMin; atualizarPrecoNaTela(); }
+        }
+    }
+
+    function solicitarCorrida() {
+        const passageiroId = document.getElementById('selectPassageiro').value;
+        if(!passageiroId) { alert('Selecione um passageiro cadastrado.'); return; }
+        if(!partidaCoords || !destinoCoords || !motoristaSelecionado) { alert('Defina partida, destino e tenha motorista disponível.'); return; }
+        const passageiro = passageiros.find(p => p.id == passageiroId);
+        const tipo = document.getElementById('tipoVeiculoCorrida').value;
+        const preco = calcularPrecoCompleto(tipo, distanciaTotalKm, tempoTotalMin);
+        const fotoHtml = motoristaSelecionado.fotoUrl ? `<img src="${motoristaSelecionado.fotoUrl}" style="width:60px;height:60px;border-radius:50%;margin-right:15px;">` : '<i class="fas fa-car" style="font-size:40px;"></i>';
+        document.getElementById('statusCorrida').innerHTML = `
+            <div class="motorista-card">
+                ${fotoHtml}
+                <div style="flex:1">
+                    <i class="fas fa-check-circle" style="color:green"></i> <strong>Corrida solicitada com sucesso!</strong><br>
+                    🧑 Passageiro: ${passageiro.nome}<br>
+                    🚗 Motorista: ${motoristaSelecionado.nome} (${motoristaSelecionado.modelo} - ${motoristaSelecionado.placa})<br>
+                    📍 Trajeto: coleta em ${document.getElementById('enderecoPartida').value} → destino: ${document.getElementById('enderecoDestino').value}<br>
+                    💵 Valor total: R$ ${preco.precoFinal.toFixed(2)} (pago pelo passageiro)<br>
+                    ⏱️ Previsão total: ${Math.round(tempoTotalMin)} minutos.
+                </div>
+            </div>
+        `;
+    }
+    
+    document.getElementById('tipoVeiculoCorrida')?.addEventListener('change', atualizarPrecoNaTela);
+    document.getElementById('solicitarCorridaBtn')?.addEventListener('click', solicitarCorrida);
+    
+    // Inicialização
+    carregarStorage();
+    setTimeout(() => { initMapaRota(); }, 200);
+    
+    let fullMap = null;
+    function initFullMap() {
+        if(fullMap) return;
+        fullMap = L.map('fullMap').setView([0.0349, -51.0664], 12);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {}).addTo(fullMap);
+        L.marker([0.0349, -51.0664]).addTo(fullMap).bindPopup('Centro de Macapá');
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            const tabId = btn.getAttribute('data-tab');
+            document.getElementById(tabId).classList.add('active');
+            btn.classList.add('active');
+            if(tabId === 'solicitar') { if(!mapaRota) initMapaRota(); else mapaRota.invalidateSize(); }
+            if(tabId === 'mapa') { if(!fullMap) initFullMap(); else fullMap.invalidateSize(); }
+        });
+    });
+</script>
+</body>
+</html>
